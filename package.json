@@ -8,7 +8,7 @@
     "collect": "node collect.js",
     "collect:falabella": "node falabella/collect-falabella.js",
     "check": "node weekly-check-d1.js --dry",
-    "test": "node test/tope.mjs"
+    "test": "node test/tope.mjs && node test/cobertura.mjs"
   },
   "dependencies": {}
 }

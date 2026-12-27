@@ -10,6 +10,7 @@
 // --dry: evalúa y reporta pero NO registra el chequeo (para probar sin mover la línea base).
 import fs from 'node:fs';
 import { query, exec } from './d1-client.js';
+import { caida, mediana } from './cobertura.js';
 
 const DRY = process.argv.includes('--dry');
 
@@ -90,15 +91,10 @@ const varaByRetailer = {};
   );
   const porRetailer = {};
   for (const f of filas) (porRetailer[f.retailer] ??= []).push(f.products);
-  for (const [r, vals] of Object.entries(porRetailer)) {
-    vals.sort((a, b) => a - b);
-    const m = Math.floor(vals.length / 2);
-    varaByRetailer[r] = vals.length % 2 ? vals[m] : Math.round((vals[m - 1] + vals[m]) / 2);
-  }
+  for (const [r, vals] of Object.entries(porRetailer)) varaByRetailer[r] = mediana(vals);
 }
 
-// Caída de cobertura respecto a esa vara que sí merece aviso.
-const COBERTURA_MINIMA = 0.95;
+// Cuánta caída respecto a esa vara merece aviso lo decide cobertura.js, por tienda.
 
 // Evaluación
 const warns = [];
@@ -138,9 +134,8 @@ for (const r of RETAILERS) {
     notes.push(`Retailer ${r}: última corrida cortada por el tope de cambios (${run.changes}); sigue en la próxima.`);
   } else {
     const vara = varaByRetailer[r];
-    const cobertura = vara ? run.products / vara : 1;
-    const pct = (cobertura * 100).toFixed(1);
-    if (cobertura < COBERTURA_MINIMA) {
+    const { pct, avisar } = caida(r, run.products, vara);
+    if (avisar) {
       warns.push(
         `Retailer ${r}: vio ${run.products} SKUs, el ${pct}% de los ${vara} de la mediana de sus ` +
           `últimas ${VENTANA_VARA} corridas. Caída de cobertura, no ruido de la API.`
