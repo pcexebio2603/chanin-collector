@@ -10,7 +10,7 @@ on:
         required: false
         default: ''
       tope:
-        description: 'Máximo de cambios a guardar en la corrida (vacío = 12000)'
+        description: 'Máximo de cambios a guardar en la corrida (vacío = 11000)'
         required: false
         default: ''
 

@@ -8,7 +8,7 @@ const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || '76762e9b757ae62bbfc16c488f
 const DBID = process.env.D1_DATABASE_ID || '2888a1b9-229a-4200-bc5e-4e18fc6c245b';
 const TOKEN = process.env.CLOUDFLARE_API_TOKEN;
 // Filas que D1 dice haber escrito en este proceso (meta.rows_written). Es la medida real contra el
-// cupo de 100,000 al día del plan Free; contar cambios sólo la aproxima (2026-12-27: 3.3 por cambio).
+// cupo de 100,000 al día del plan Free; contar cambios sólo la aproxima (4 por producto nuevo, 2 por cambio de precio).
 export const consumo = { filasEscritas: 0 };
 const URL = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database/${DBID}/query`;
 

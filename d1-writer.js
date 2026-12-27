@@ -41,8 +41,8 @@ const UMBRAL = 5000; // cambios acumulados antes de volcar a D1
 //
 // `tope`: máximo de cambios que este proceso puede guardar (Infinity = sin tope). Existe porque el
 // plan Free corta a las 100,000 filas escritas al día y, al cortarse, también deja de responder la
-// API pública. Tras los 49 días parados de nov-dic 2026 el 70% de los precios había cambiado: una
-// corrida entera habría escrito unas 4 veces el cupo. Lo que no entra NO se pierde: como sólo se
+// API pública. Tras los 49 días parados de nov-dic 2026, más de la mitad de una muestra de Plaza Vea
+// eran productos nuevos (41%) o precios cambiados (14%): una corrida entera no cabía en el cupo. Lo que no entra NO se pierde: como sólo se
 // escribe lo que difiere del estado guardado, la corrida siguiente lo vuelve a encontrar.
 export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
   if (!Array.isArray(retailers) || !retailers.length) {

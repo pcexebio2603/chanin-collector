@@ -6,7 +6,7 @@
 //   node collect.js                           # los 3 retailers, corrida completa
 //   node collect.js --retailer oechsle        # uno solo
 //   node collect.js --max-pages 2             # corrida acotada (prueba)
-//   node collect.js --tope 12000              # para al guardar N cambios (cupo diario de D1)
+//   node collect.js --tope 11000              # para al guardar N cambios (cupo diario de D1)
 // La corrida programada no llama a esto directamente: la reparte correr.js.
 // Requiere CLOUDFLARE_API_TOKEN en el entorno (secret del repo en Actions).
 import { RETAILERS } from './config.js';

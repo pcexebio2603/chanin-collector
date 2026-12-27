@@ -1,9 +1,10 @@
 // Reparto de la corrida programada: las 4 tiendas, una tras otra, con un tope COMÚN de cambios.
 //
 // Por qué existe (2026-12-27): el plan Free de D1 permite 100,000 filas escritas al día y, al
-// pasarse, deja de responder hasta las 00:00 UTC, API pública incluida. Medido ese día: 3.3 filas
-// por cambio. Con 12,000 cambios por corrida y dos corridas son ~80,000 filas. En régimen normal
-// una corrida guarda unos 4,000 cambios, así que el tope sólo actúa tras una parada larga.
+// pasarse, deja de responder hasta las 00:00 UTC, API pública incluida. Medido ese día: un
+// producto nuevo escribe 4 filas (la suya, dos índices y su precio) y un cambio de precio, 2. El tope
+// es 11,000 porque aun si todo fueran altas, dos corridas darían 88,000 filas. En régimen normal una
+// corrida guarda unos 4,000 cambios, así que sólo actúa tras una parada larga.
 //
 // La tienda que abre ROTA con el número de corrida: si el tope se agota siempre en la primera, sin
 // rotar las demás no se recolectarían nunca. Una tienda que falla no arrastra a las siguientes; el
@@ -54,7 +55,7 @@ function lanzarProceso(tienda, resto) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const tope = Number(process.env.TOPE_CAMBIOS || 12000);
+  const tope = Number(process.env.TOPE_CAMBIOS || 11000);
   const numero = Number(process.env.GITHUB_RUN_NUMBER || 0);
   if (!Number.isInteger(tope) || tope <= 0) throw new Error(`TOPE_CAMBIOS inválido: ${process.env.TOPE_CAMBIOS}`);
   const { fallidas, usados } = correr({ tope, numero, lanzar: lanzarProceso });
