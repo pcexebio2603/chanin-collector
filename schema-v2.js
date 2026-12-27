@@ -31,6 +31,10 @@ export const RETAILERS = {
     urlPfx: 'https://www.falabella.com.pe/falabella-pe/product/',
     imgPfx: 'https://media.falabella.com.pe/falabellaPE/',
     cardType: 'cmrPrice', cardLabel: 'CMR',
+    // Desde esta fecha el colector pide sólo lo que vende Falabella: sus corridas bajan de ~139,000
+    // productos vistos a unos 26,000 (estimado) sin perder nada propio. Quien compare tamaños de corrida (los
+    // huecos de la API, el chequeo semanal) no debe mezclar las de antes con las de después.
+    alcance: { desde: 1798408800, esperado: 26000 }, // 2026-12-27T22:00Z
   },
 };
 

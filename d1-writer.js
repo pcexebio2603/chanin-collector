@@ -302,6 +302,7 @@ export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
   return {
     saveRow, insertRun, maybeFlush, flush, loaded: cargados,
     topeAlcanzado: () => topeAlcanzado,
+    conocido: (retailer, sku) => current.has(retailer + '|' + sku),
     guardados: () => guardados,
   };
 }

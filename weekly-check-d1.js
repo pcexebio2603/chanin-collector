@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import { query, exec } from './d1-client.js';
 import { caida, mediana } from './cobertura.js';
+import { RETAILERS as TIENDAS } from './schema-v2.js';
 
 const DRY = process.argv.includes('--dry');
 
@@ -81,12 +82,15 @@ for (const r of await query(
 // avisaría igual. Se mantiene el criterio de NO anclar al máximo histórico, por lo de siempre:
 // los catálogos encogen solos (promart 87,425 → 82,283 en cinco días con cero errores).
 const VENTANA_VARA = 6;
+// Una tienda que cambió qué recolecta no se compara con sus corridas de antes (ver schema-v2.js).
+const soloAlcanceActual = Object.values(TIENDAS).filter((t) => t.alcance)
+  .map((t) => ` AND NOT (retailer = '${t.name}' AND ts < ${t.alcance.desde})`).join('');
 const varaByRetailer = {};
 {
   const filas = await query(
     `SELECT retailer, products FROM (
        SELECT retailer, products, ROW_NUMBER() OVER (PARTITION BY retailer ORDER BY id DESC) rk
-       FROM runs WHERE status <> 'tope'
+       FROM runs WHERE status <> 'tope'${soloAlcanceActual}
      ) WHERE rk BETWEEN 2 AND ${VENTANA_VARA + 1}`
   );
   const porRetailer = {};

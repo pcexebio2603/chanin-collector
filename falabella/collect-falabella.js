@@ -27,6 +27,7 @@
 import crypto from 'node:crypto';
 import { makeD1Writer } from '../d1-writer.js';
 import { anotarCupo } from '../cupo.js';
+import { skusAGuardar } from './variantes.js';
 
 const RETAILER = 'falabella';
 const BASE = 'https://www.falabella.com.pe';
@@ -69,6 +70,7 @@ const CATEGORIES = [
   { id: 'cat7350561', name: 'Ropa de Bebe' },
   { id: 'cat1470548', name: 'Zapatillas' },
   { id: 'cat1470526', name: 'Zapatos Mujer' },
+  { id: 'cat1470538', name: 'Zapatos Hombre' }, // añadida 2026-12-27
   { id: 'cat40700', name: 'Muebles' },
   { id: 'cat50684', name: 'Dormitorio' },
   { id: 'cat250473', name: 'Colchones' },
@@ -81,7 +83,9 @@ const CATEGORIES = [
 ];
 
 const SETTINGS = {
-  delayMs: 600,            // pausa entre requests (más conservador que VTEX: sitio custom + Cloudflare)
+  delayMs: 1000,           // pausa entre requests. Era 600; con el filtro de vendedor son ~600 páginas en
+                           // vez de ~3,700, así que se puede ir más despacio y tardar mucho menos.
+  espera429Ms: 60000,      // si el sitio pide ir más despacio (429) y no dice cuánto: 1, 2 y 3 minutos
   retries: 3,
   retryBaseMs: 2000,       // backoff: 2s, 4s, 8s
   timeoutMs: 30000,
@@ -90,6 +94,15 @@ const SETTINGS = {
                            // "Computadoras 92k" = cables/accesorios/terceros), así que este
                            // tope captura la cabeza real relevante sin perseguir la cola-larga
                            // basura ni disparar el tiempo de corrida. Subir con criterio.
+  // SÓLO LO QUE VENDE FALABELLA, Y EN ORDEN FIJO (2026-12-27). Son el filtro "Vendido por" y el orden
+  // "Precio de menor a mayor" del propio sitio. Sin ellos el listado perdía productos por dos vías:
+  //   · 16 de las 38 categorías pasaban de 150 páginas y se cortaban (de Computadoras se veía el 7%),
+  //     casi todo por productos de terceros que d1-writer.js descarta igual.
+  //   · el orden por defecto cambia entre página y página: repite unos y omite otros. Medido en
+  //     Zapatos Hombre: 1,679 resultados, 1,239 distintos de 1,647. Con filtro y sin orden, 399 de
+  //     453; con filtro y orden, 449 de 453.
+  // Si Falabella dejara de respetar el filtro no se guarda nada ajeno: el escritor lo sigue mirando.
+  filtros: { 'f.derived.variant.sellerId': 'FALABELLA', sortBy: 'derived.price.search,asc' },
   pgid: '2',               // constante: tipo de página "listing" (no es el número de página)
   // Zona Lima + geo (Miraflores). Estáticos: acotan precio/stock a una zona real.
   zones: '912_LIMA_2,OLVAA_81,LIMA_URB1_DIRECTO,URBANO_83,IBIS_19,912_LIMA_1,150101,PERF_TEST,150000',
@@ -124,7 +137,19 @@ async function fetchText(url, accept) {
         signal: AbortSignal.timeout(SETTINGS.timeoutMs),
       });
       if (res.status === 200) return await res.text();
-      if (res.status === 429 || res.status >= 500) {
+      if (res.status === 429) {
+        // Nos piden aflojar: se espera lo que digan (máx. 5 min). El 2026-12-27 los reintentos a los
+        // pocos segundos sólo sirvieron para perder 13 categorías seguidas.
+        lastErr = Object.assign(new Error(`HTTP 429 en ${url}`), { limitado: true });
+        const pedido = Number(res.headers.get('retry-after')) * 1000;
+        const espera = Math.min(pedido > 0 ? pedido : SETTINGS.espera429Ms * (attempt + 1), 300000);
+        if (attempt < SETTINGS.retries) {
+          log(`HTTP 429: espero ${Math.round(espera / 1000)}s`);
+          await sleep(espera);
+        }
+        continue;
+      }
+      if (res.status >= 500) {
         lastErr = new Error(`HTTP ${res.status} en ${url}`);
         continue; // transitorio: reintentar
       }
@@ -168,6 +193,7 @@ function listingUrl(catId, catName, page, pid) {
     page: String(page),
     zones: SETTINGS.zones,
     latLong: SETTINGS.latLong,
+    ...SETTINGS.filtros,
   });
   return `${BASE}/s/browse/v1/listing/pe?${p.toString()}`;
 }
@@ -218,7 +244,7 @@ function normalize(p, categoryName) {
 }
 
 async function main() {
-  const { saveRow, insertRun, flush, maybeFlush, loaded, topeAlcanzado, guardados } =
+  const { saveRow, insertRun, flush, maybeFlush, loaded, topeAlcanzado, guardados, conocido } =
     await makeD1Writer(['falabella'], { tope });
   log(`BD: Cloudflare D1 (${loaded.toLocaleString('es-PE')} con estado actual)`);
 
@@ -257,7 +283,10 @@ async function main() {
           if (seenSkus.has(row.sku)) continue; // un producto puede colgar de varias categorías
           seenSkus.add(row.sku);
           stats.products++;
-          stats.changes += saveRow(row);
+          for (const sku of skusAGuardar(prod, (s) => conocido(RETAILER, s))) {
+            seenSkus.add(sku);
+            stats.changes += saveRow({ ...row, sku });
+          }
         }
         if (topeAlcanzado()) { page++; break; }
         await sleep(SETTINGS.delayMs);
@@ -268,6 +297,10 @@ async function main() {
     } catch (e) {
       stats.errors++;
       log(`[${RETAILER}] ERROR en categoría ${cat.name} (${cat.id}): ${e.message}`);
+      if (e.limitado) {
+        log(`[${RETAILER}] el sitio sigue limitándonos: se corta aquí y continúa la próxima corrida`);
+        break;
+      }
     }
   }
 
