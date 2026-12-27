@@ -1,0 +1,63 @@
+// Reparto de la corrida programada: las 4 tiendas, una tras otra, con un tope COMÚN de cambios.
+//
+// Por qué existe (2026-12-27): el plan Free de D1 permite 100,000 filas escritas al día y, al
+// pasarse, deja de responder hasta las 00:00 UTC, API pública incluida. Medido ese día: 3.3 filas
+// por cambio. Con 12,000 cambios por corrida y dos corridas son ~80,000 filas. En régimen normal
+// una corrida guarda unos 4,000 cambios, así que el tope sólo actúa tras una parada larga.
+//
+// La tienda que abre ROTA con el número de corrida: si el tope se agota siempre en la primera, sin
+// rotar las demás no se recolectarían nunca. Una tienda que falla no arrastra a las siguientes; el
+// proceso sale con error al final para que GitHub avise.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const TIENDAS = ['oechsle', 'plazavea', 'promart', 'falabella'];
+
+export function orden(numeroDeCorrida) {
+  const k = ((numeroDeCorrida % TIENDAS.length) + TIENDAS.length) % TIENDAS.length;
+  return [...TIENDAS.slice(k), ...TIENDAS.slice(0, k)];
+}
+
+export function correr({ tope, numero, lanzar, log = console.log }) {
+  let resto = tope;
+  const fallidas = [];
+  for (const tienda of orden(numero)) {
+    if (resto <= 0) {
+      log(`== ${tienda}: queda para la próxima corrida (cupo de cambios agotado) ==`);
+      continue;
+    }
+    log(`== ${tienda}: hasta ${resto} cambios ==`);
+    const { codigo, gastado } = lanzar(tienda, resto);
+    if (codigo !== 0) fallidas.push(tienda);
+    // Si el proceso murió antes de anotar su gasto no se sabe cuánto escribió: se da por gastado
+    // todo. Perder una corrida cuesta menos que tumbar la API.
+    resto -= gastado ?? resto;
+  }
+  return { fallidas, usados: tope - resto };
+}
+
+function lanzarProceso(tienda, resto) {
+  const cupo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cupo-')), 'n');
+  const args = tienda === 'falabella'
+    ? ['falabella/collect-falabella.js', '--tope', String(resto)]
+    : ['collect.js', '--retailer', tienda, '--tope', String(resto)];
+  const r = spawnSync(process.execPath, args, {
+    stdio: 'inherit',
+    cwd: path.dirname(fileURLToPath(import.meta.url)),
+    env: { ...process.env, CUPO_FILE: cupo },
+  });
+  const gastado = fs.existsSync(cupo) ? Number(fs.readFileSync(cupo, 'utf8')) : null;
+  return { codigo: r.status ?? 1, gastado };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const tope = Number(process.env.TOPE_CAMBIOS || 12000);
+  const numero = Number(process.env.GITHUB_RUN_NUMBER || 0);
+  if (!Number.isInteger(tope) || tope <= 0) throw new Error(`TOPE_CAMBIOS inválido: ${process.env.TOPE_CAMBIOS}`);
+  const { fallidas, usados } = correr({ tope, numero, lanzar: lanzarProceso });
+  console.log(`== FIN: ${usados} de ${tope} cambios del cupo${fallidas.length ? ` · fallaron: ${fallidas.join(', ')}` : ''} ==`);
+  process.exit(fallidas.length ? 1 : 0);
+}

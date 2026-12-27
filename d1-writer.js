@@ -7,7 +7,7 @@
 // llama al terminar cada categoría. Antes todo se acumulaba y se escribía en un único flush
 // final: el 2026-07-25 ese diseño perdió una corrida entera de 3h26m (16,796 cambios) porque
 // la escritura falló al final. Ahora un fallo cuesta como mucho un lote.
-import { query, exec } from './d1-client.js';
+import { query, exec, consumo } from './d1-client.js';
 import {
   RETAILERS, BY_ID, encodeUrl, encodeImage, encodeCard, aCentimos, precioSano, PRECIO_MAX_CENTIMOS,
   FALABELLA_PRIMERA_PARTE,
@@ -38,7 +38,13 @@ const UMBRAL = 5000; // cambios acumulados antes de volcar a D1
 // no cargó, `prev` sale undefined y el producto se trata como NUEVO: se reinsertaría un
 // price_point en cada corrida y el historial quedaría envenenado en silencio. Por eso `saveRow`
 // lanza si le llega una tienda que no está en la lista — un fallo ruidoso en vez de datos malos.
-export async function makeD1Writer(retailers) {
+//
+// `tope`: máximo de cambios que este proceso puede guardar (Infinity = sin tope). Existe porque el
+// plan Free corta a las 100,000 filas escritas al día y, al cortarse, también deja de responder la
+// API pública. Tras los 49 días parados de nov-dic 2026 el 70% de los precios había cambiado: una
+// corrida entera habría escrito unas 4 veces el cupo. Lo que no entra NO se pierde: como sólo se
+// escribe lo que difiere del estado guardado, la corrida siguiente lo vuelve a encontrar.
+export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
   if (!Array.isArray(retailers) || !retailers.length) {
     throw new Error('makeD1Writer(retailers): hay que declarar qué tiendas toca esta corrida');
   }
@@ -93,6 +99,8 @@ export async function makeD1Writer(retailers) {
   const marcas = new Map(); // retailer|sku → sellerId de la tienda, para productos a re-etiquetar
   const runs = [];
   let escritos = 0;
+  let guardados = 0;
+  let topeAlcanzado = false;
   let descartados = 0;
   let ajenos = 0;
   let marcados = 0;
@@ -141,6 +149,11 @@ export async function makeD1Writer(retailers) {
         prev.cur_stock === stock && prev.cur_card === card) {
       return 0;
     }
+    if (guardados >= tope) {
+      topeAlcanzado = true; // no se toca `current`: este cambio sigue pendiente para la próxima
+      return 0;
+    }
+    guardados++;
     const ts = Math.floor(Date.now() / 1000);
     pendientes.push({ row, ts, esNuevo: !prev, online, list, card, stock });
     current.set(key, {
@@ -277,6 +290,7 @@ export async function makeD1Writer(retailers) {
       ));
       runs.length = 0;
     }
+    console.log(`${new Date().toISOString()} [d1] ${guardados} cambios, ${consumo.filasEscritas} filas escritas en D1`);
     if (ajenos || marcados) {
       console.log(`${new Date().toISOString()} [d1] ${ajenos} items de terceros ignorados (marketplace), ${marcados} productos etiquetados con su vendedor`);
     }
@@ -285,7 +299,11 @@ export async function makeD1Writer(retailers) {
     }
   }
 
-  return { saveRow, insertRun, maybeFlush, flush, loaded: cargados };
+  return {
+    saveRow, insertRun, maybeFlush, flush, loaded: cargados,
+    topeAlcanzado: () => topeAlcanzado,
+    guardados: () => guardados,
+  };
 }
 
 async function execChunks(statements, perChunk = 25) {

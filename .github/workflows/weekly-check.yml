@@ -17,7 +17,7 @@ on:
 # falla se abre un issue ASIGNADO a pcexebio2603. GitHub notifica siempre al asignado, sea quien
 # sea el actor, y además queda registro en el repo en vez de sólo en una bandeja de correo.
 permissions:
-  contents: read
+  contents: write # el latido de abajo hace un commit
   issues: write
 
 jobs:
@@ -69,3 +69,21 @@ jobs:
             --title "Chequeo semanal en WARN — $(date -u +%Y-%m-%d)" \
             --body-file cuerpo.md \
             --assignee pcexebio2603
+
+      # LATIDO. GitHub deshabilita los workflows programados de un repo público tras 60 días sin
+      # actividad. Pasó el 8-nov-2026: los tres se apagaron y se perdieron 49 días de precios que no
+      # se pueden recuperar. Un commit cuenta como actividad, así que si el último ya tiene más de
+      # 45 días se hace uno. Con `always()`: un chequeo en WARN no puede dejar el repo sin latido.
+      - name: Latido contra el apagado por inactividad
+        if: always()
+        run: |
+          dias=$(( ( $(date +%s) - $(git log -1 --format=%ct) ) / 86400 ))
+          echo "Último commit hace $dias días"
+          if [ "$dias" -gt 45 ]; then
+            date -u +%Y-%m-%d > .github/latido
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/latido
+            git commit -m "Latido: evitar el apagado de los workflows por inactividad"
+            git push
+          fi

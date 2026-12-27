@@ -9,6 +9,10 @@ on:
         description: 'Prueba acotada: páginas por categoría (vacío = corrida completa)'
         required: false
         default: ''
+      tope:
+        description: 'Máximo de cambios a guardar en la corrida (vacío = 12000)'
+        required: false
+        default: ''
 
 concurrency:
   group: collector
@@ -33,8 +37,8 @@ jobs:
             echo "== PRUEBA ACOTADA: plazavea, ${{ github.event.inputs.max_pages }} páginas/categoría =="
             node collect.js --retailer plazavea --max-pages ${{ github.event.inputs.max_pages }}
           else
-            node collect.js
-            node falabella/collect-falabella.js
+            # Las 4 tiendas, rotando cuál abre y con un tope común de cambios: ver correr.js.
+            TOPE_CAMBIOS="${{ github.event.inputs.tope }}" node correr.js
           fi
       # CAZA PRECIO APAGADO (2026-09-06). El paso `node ofertas.js --ver` recalculaba la tabla
       # `ofertas` y costaba 30.6 MILLONES de filas leídas por corrida — dos corridas al día, 61M,

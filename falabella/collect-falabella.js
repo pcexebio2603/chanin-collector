@@ -26,6 +26,7 @@
 // Requiere CLOUDFLARE_API_TOKEN en el entorno.
 import crypto from 'node:crypto';
 import { makeD1Writer } from '../d1-writer.js';
+import { anotarCupo } from '../cupo.js';
 
 const RETAILER = 'falabella';
 const BASE = 'https://www.falabella.com.pe';
@@ -107,6 +108,7 @@ const argOf = (flag) => {
 };
 const onlyCategory = argOf('--category');
 const maxPages = argOf('--max-pages') ? Number(argOf('--max-pages')) : Infinity;
+const tope = argOf('--tope') ? Number(argOf('--tope')) : Infinity; // máx. de cambios a guardar
 
 const log = (msg) => console.log(`${new Date().toISOString()} ${msg}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -216,7 +218,8 @@ function normalize(p, categoryName) {
 }
 
 async function main() {
-  const { saveRow, insertRun, flush, maybeFlush, loaded } = await makeD1Writer(['falabella']);
+  const { saveRow, insertRun, flush, maybeFlush, loaded, topeAlcanzado, guardados } =
+    await makeD1Writer(['falabella'], { tope });
   log(`BD: Cloudflare D1 (${loaded.toLocaleString('es-PE')} con estado actual)`);
 
   const cats = CATEGORIES.filter((c) => !onlyCategory || c.id === onlyCategory);
@@ -234,6 +237,7 @@ async function main() {
   let fatal = false;
 
   for (const cat of cats) {
+    if (topeAlcanzado()) break;
     try {
       let page = 1;
       let lastPage = Infinity;
@@ -255,6 +259,7 @@ async function main() {
           stats.products++;
           stats.changes += saveRow(row);
         }
+        if (topeAlcanzado()) { page++; break; }
         await sleep(SETTINGS.delayMs);
       }
       log(`[${RETAILER}] ${cat.name} (${cat.id}): ${page - 1} páginas, count=${catCount ?? '?'}`);
@@ -267,7 +272,8 @@ async function main() {
   }
 
   const duration_ms = Date.now() - t0;
-  const status = stats.errors === 0 ? 'ok' : stats.products > 0 ? 'parcial' : 'fallo';
+  // 'tope' = corrida incompleta a propósito (ver d1-writer.js).
+  const status = topeAlcanzado() ? 'tope' : stats.errors === 0 ? 'ok' : stats.products > 0 ? 'parcial' : 'fallo';
   if (status === 'fallo') fatal = true;
   insertRun({ ts: new Date().toISOString(), retailer: RETAILER, ...stats, duration_ms, status });
   log(
@@ -277,6 +283,7 @@ async function main() {
   log('Escribiendo cambios a D1…');
   await flush();
   log('D1 actualizado.');
+  anotarCupo(guardados());
   return fatal ? 1 : 0;
 }
 

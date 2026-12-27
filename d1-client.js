@@ -7,6 +7,9 @@ const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || '76762e9b757ae62bbfc16c488f
 // y sigue existiendo como rollback; para volver atrás basta exportar D1_DATABASE_ID con ese id.
 const DBID = process.env.D1_DATABASE_ID || '2888a1b9-229a-4200-bc5e-4e18fc6c245b';
 const TOKEN = process.env.CLOUDFLARE_API_TOKEN;
+// Filas que D1 dice haber escrito en este proceso (meta.rows_written). Es la medida real contra el
+// cupo de 100,000 al día del plan Free; contar cambios sólo la aproxima (2026-12-27: 3.3 por cambio).
+export const consumo = { filasEscritas: 0 };
 const URL = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database/${DBID}/query`;
 
 async function call(sql, params) {
@@ -26,7 +29,10 @@ async function call(sql, params) {
       continue; // red transitoria → reintentar
     }
     const j = await res.json().catch(() => ({}));
-    if (res.ok && j.success) return j.result;
+    if (res.ok && j.success) {
+      for (const r of j.result ?? []) consumo.filasEscritas += r?.meta?.rows_written ?? 0;
+      return j.result;
+    }
     // 429/5xx → reintentar; otros → error inmediato
     if (res.status === 429 || res.status >= 500) continue;
     throw new Error(`D1 ${res.status}: ${JSON.stringify(j.errors ?? j).slice(0, 300)}`);
