@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { query } from './d1-client.js';
 
 export const TIENDAS = ['oechsle', 'plazavea', 'promart', 'falabella'];
 
@@ -22,10 +23,16 @@ export function orden(numeroDeCorrida) {
   return [...TIENDAS.slice(k), ...TIENDAS.slice(0, k)];
 }
 
-export function correr({ tope, numero, lanzar, log = console.log }) {
+// Máximo de registros por DÍA UTC, que es como Cloudflare cuenta el cupo: 23,000 × 4 filas = 92,000 de
+// 100,000. El tope por corrida ya cubre las dos programadas; esto cubre además las manuales y los días
+// en que una atrasada cae junto a las otras dos.
+export const TOPE_DIARIO = 23000;
+export const topeDeHoy = (tope, guardadosHoy) => Math.max(0, Math.min(tope, TOPE_DIARIO - guardadosHoy));
+
+export function correr({ tope, numero, lanzar, solo = null, log = console.log }) {
   let resto = tope;
   const fallidas = [];
-  for (const tienda of orden(numero)) {
+  for (const tienda of solo ? [solo] : orden(numero)) {
     if (resto <= 0) {
       log(`== ${tienda}: queda para la próxima corrida (cupo de cambios agotado) ==`);
       continue;
@@ -58,7 +65,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const tope = Number(process.env.TOPE_CAMBIOS || 11000);
   const numero = Number(process.env.GITHUB_RUN_NUMBER || 0);
   if (!Number.isInteger(tope) || tope <= 0) throw new Error(`TOPE_CAMBIOS inválido: ${process.env.TOPE_CAMBIOS}`);
-  const { fallidas, usados } = correr({ tope, numero, lanzar: lanzarProceso });
-  console.log(`== FIN: ${usados} de ${tope} cambios del cupo${fallidas.length ? ` · fallaron: ${fallidas.join(', ')}` : ''} ==`);
+  const solo = process.env.TIENDA || null;
+  if (solo && !TIENDAS.includes(solo)) throw new Error(`TIENDA desconocida: ${solo}`);
+  const [{ n }] = await query(`SELECT COALESCE(SUM(changes), 0) n FROM runs WHERE ts >= ${Math.floor(Date.now() / 86400000) * 86400}`);
+  const hoy = topeDeHoy(tope, n);
+  console.log(`== Hoy (UTC) van ${n} registros guardados; esta corrida puede guardar ${hoy} ==`);
+  const { fallidas, usados } = correr({ tope: hoy, numero, lanzar: lanzarProceso, solo });
+  console.log(`== FIN: ${usados} de ${hoy} cambios del cupo${fallidas.length ? ` · fallaron: ${fallidas.join(', ')}` : ''} ==`);
   process.exit(fallidas.length ? 1 : 0);
 }

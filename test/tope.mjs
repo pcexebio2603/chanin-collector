@@ -54,3 +54,13 @@ assert.deepEqual(r.fallidas, ['oechsle']); assert.equal(r.usados, 20);
 r = correr({ tope: 100, numero: 0, log() {}, lanzar: () => ({ codigo: 1, gastado: null }) });
 assert.equal(r.usados, 100);
 log('OK   una tienda caída no arrastra a las demás; un gasto desconocido cuenta como todo');
+
+{
+  const { correr: c, topeDeHoy } = await import('../correr.js');
+  assert.deepEqual([topeDeHoy(11000, 0), topeDeHoy(11000, 11000), topeDeHoy(11000, 22000), topeDeHoy(11000, 24000)], [11000, 11000, 1000, 0]);
+  const vistas = [];
+  c({ tope: 5, numero: 2, solo: 'falabella', log: () => {}, lanzar: (t) => { vistas.push(t); return { codigo: 0, gastado: 1 }; } });
+  c({ tope: 0, numero: 2, log: () => {}, lanzar: (t) => { vistas.push(t); return { codigo: 0, gastado: 1 }; } });
+  assert.deepEqual(vistas, ['falabella']);
+  console.log('OK   una tercera corrida del día sólo usa lo que queda del cupo, y se puede pedir una sola tienda');
+}
