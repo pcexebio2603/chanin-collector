@@ -16,7 +16,7 @@ import { RETAILERS as TIENDAS } from './schema-v2.js';
 const DRY = process.argv.includes('--dry');
 
 const RETAILERS = ['oechsle', 'plazavea', 'promart', 'falabella'];
-const FRESH_DAYS = 3; // con el tope de escritura la tienda que abre rota cada 4 corridas (2 días)
+const FRESH_DAYS = 3; // con el tope de escritura una tienda puede esperar a que se completen las que van antes (ver correr.js)
 
 const now = new Date();
 const today = now.toISOString().slice(0, 10);

@@ -5,21 +5,40 @@
 // filas y un cambio de precio, 2. Hasta el 2026-12-28 el tope se contaba en cambios suponiendo 4 por
 // cada uno; medido ese día eran 2.3 (Falabella) y 2.7 (Promart), y se desperdiciaba casi la mitad.
 //
-// La tienda que abre ROTA con el número de corrida: si el tope se agota siempre en la primera, sin
-// rotar las demás no se recolectarían nunca. Una tienda que falla no arrastra a las siguientes; el
-// proceso sale con error al final para que GitHub avise.
+// Abre la tienda que lleva MÁS TIEMPO SIN COMPLETARSE, y sigue abriendo hasta que se completa: cada
+// corrida avanza sobre lo que guardó la anterior, así que termina y pasa al final de la fila. Hasta el
+// 2026-12-28 rotaba con el número de corrida, pero el respaldo de GitHub también gasta números: con el
+// reloj habría avanzado de dos en dos y dos tiendas no habrían abierto nunca.
+// Una tienda que falla no arrastra a las siguientes; el proceso sale con error al final para que GitHub avise.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { query } from './d1-client.js';
+import { RETAILERS } from './schema-v2.js';
 
 export const TIENDAS = ['oechsle', 'plazavea', 'promart', 'falabella'];
 
-export function orden(numeroDeCorrida) {
-  const k = ((numeroDeCorrida % TIENDAS.length) + TIENDAS.length) % TIENDAS.length;
-  return [...TIENDAS.slice(k), ...TIENDAS.slice(0, k)];
+// `runs`: [{ retailer, ts (s), products, status }]. Completa = la misma vara que usa la API para cerrar
+// un hueco (storeGaps, en api/aggregates.js): 'ok' o 'parcial' y con lo que la tienda suele tener.
+const FRACCION_COMPLETA = 0.5;
+export function orden(runs) {
+  const ultima = (tienda) => {
+    const alcance = RETAILERS[tienda]?.alcance;
+    const suyas = runs.filter((r) => r.retailer === tienda);
+    const completas = (rs, piso) => {
+      const max = Math.max(piso, ...rs.map((r) => r.products));
+      return rs.filter((r) => (r.status === 'ok' || r.status === 'parcial') && r.products >= max * FRACCION_COMPLETA);
+    };
+    const corte = alcance?.desde ?? Infinity;
+    return Math.max(0, ...[
+      ...completas(suyas.filter((r) => r.ts < corte), 0),
+      ...completas(suyas.filter((r) => r.ts >= corte), alcance?.esperado ?? 0),
+    ].map((r) => r.ts));
+  };
+  const cuando = new Map(TIENDAS.map((t) => [t, ultima(t)]));
+  return [...TIENDAS].sort((a, b) => cuando.get(a) - cuando.get(b));
 }
 
 // Por corrida: dos programadas al tope dan 88,000, aunque una muera sin anotar lo que gastó.
@@ -31,10 +50,10 @@ export const TOPE_DIARIO = 90000;
 export const MINIMO = 2000;
 export const topeDeHoy = (tope, escritasHoy) => Math.max(0, Math.min(tope, TOPE_DIARIO - escritasHoy));
 
-export function correr({ tope, numero, lanzar, solo = null, log = console.log }) {
+export function correr({ tope, runs = [], lanzar, solo = null, log = console.log }) {
   let resto = tope;
   const fallidas = [];
-  for (const tienda of solo ? [solo] : orden(numero)) {
+  for (const tienda of solo ? [solo] : orden(runs)) {
     if (resto < MINIMO) {
       log(`== ${tienda}: queda para la próxima corrida (cupo de escritura agotado) ==`);
       continue;
@@ -65,14 +84,14 @@ function lanzarProceso(tienda, resto) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const tope = Number(process.env.TOPE_FILAS || TOPE_CORRIDA);
-  const numero = Number(process.env.GITHUB_RUN_NUMBER || 0);
   if (!Number.isInteger(tope) || tope <= 0) throw new Error(`TOPE_FILAS inválido: ${process.env.TOPE_FILAS}`);
   const solo = process.env.TIENDA || null;
   if (solo && !TIENDAS.includes(solo)) throw new Error(`TIENDA desconocida: ${solo}`);
   const [{ n }] = await query(`SELECT COALESCE(SUM(COALESCE(filas, changes * 4)), 0) n FROM runs WHERE ts >= ${Math.floor(Date.now() / 86400000) * 86400}`);
   const hoy = topeDeHoy(tope, n);
   console.log(`== Hoy (UTC) van ${n} filas escritas; esta corrida puede escribir ${hoy} ==`);
-  const { fallidas, usados } = correr({ tope: hoy, numero, lanzar: lanzarProceso, solo });
+  const runs = await query(`SELECT retailer, ts, products, status FROM runs WHERE ts >= ${Math.floor(Date.now() / 1000) - 120 * 86400}`);
+  const { fallidas, usados } = correr({ tope: hoy, runs, lanzar: lanzarProceso, solo });
   console.log(`== FIN: ${usados} de ${hoy} filas del cupo${fallidas.length ? ` · fallaron: ${fallidas.join(', ')}` : ''} ==`);
   process.exit(fallidas.length ? 1 : 0);
 }

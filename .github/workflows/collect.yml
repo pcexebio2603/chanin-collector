@@ -64,7 +64,7 @@ jobs:
             echo "== PRUEBA ACOTADA: plazavea, ${{ github.event.inputs.max_pages }} páginas/categoría =="
             node collect.js --retailer plazavea --max-pages ${{ github.event.inputs.max_pages }}
           else
-            # Las 4 tiendas, rotando cuál abre y con un tope común de filas escritas: ver correr.js.
+            # Las 4 tiendas, primero la más atrasada y con un tope común de filas escritas: ver correr.js.
             TOPE_FILAS="${{ github.event.inputs.tope }}" TIENDA="${{ github.event.inputs.tienda }}" node correr.js
           fi
       # CAZA PRECIO APAGADO (2026-09-06). El paso `node ofertas.js --ver` recalculaba la tabla

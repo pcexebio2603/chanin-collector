@@ -45,18 +45,36 @@ let sin = 0; for (const f of filas) sin += w.saveRow({ ...f, price_online: 30 })
 assert.equal(sin, 25); assert.equal(w.topeAlcanzado(), false);
 log('OK   sin tope guarda todo, como antes');
 
-assert.deepEqual(new Set([0, 1, 2, 3].map((n) => orden(n)[0])), new Set(TIENDAS));
-assert.ok([5, 770, 773].every((n) => new Set(orden(n)).size === 4));
-log('OK   en 4 corridas seguidas abre cada tienda una vez');
+{
+  // Lo que había en la base el 2026-12-28, con la prueba acotada de Plaza Vea y el 'ok' falso de Falabella.
+  const d = (t) => Date.parse(t + 'Z') / 1000;
+  const reales = [
+    ['oechsle', '2026-11-08T06:28:56', 94786, 'ok'], ['plazavea', '2026-11-08T07:08:48', 92834, 'ok'],
+    ['promart', '2026-11-08T07:36:21', 100482, 'ok'], ['falabella', '2026-11-08T08:57:09', 139456, 'parcial'],
+    ['plazavea', '2026-12-27T18:50:09', 24574, 'ok'], ['oechsle', '2026-12-27T18:51:32', 350, 'tope'],
+    ['promart', '2026-12-28T06:40:31', 37129, 'tope'], ['falabella', '2026-12-28T21:17:19', 4798, 'ok'],
+    ['oechsle', '2026-12-28T21:28:32', 12857, 'tope'],
+  ].map(([retailer, ts, products, status]) => ({ retailer, ts: d(ts), products, status }));
+  assert.deepEqual(orden(reales), ['oechsle', 'plazavea', 'promart', 'falabella']);
+  const mas = (retailer, ts, products, status) => reales.push({ retailer, ts: d(ts), products, status });
+  mas('oechsle', '2026-12-29T00:40:00', 60000, 'tope');
+  assert.equal(orden(reales)[0], 'oechsle');
+  mas('oechsle', '2026-12-29T12:40:00', 95000, 'ok');
+  assert.deepEqual(orden(reales), ['plazavea', 'promart', 'falabella', 'oechsle']);
+  mas('falabella', '2026-12-29T13:00:00', 25000, 'parcial');
+  assert.deepEqual(orden(reales), ['plazavea', 'promart', 'oechsle', 'falabella']);
+  assert.deepEqual([...orden([])].sort(), [...TIENDAS].sort());
+}
+log('OK   abre la tienda que lleva más tiempo sin completarse, hasta que se completa');
 
 const visto = [];
-let r = correr({ tope: 10000, numero: 0, log() {}, lanzar: (t, resto) => { visto.push([t, resto]); return { codigo: 0, gastado: t === 'oechsle' ? 3000 : 6500 }; } });
+let r = correr({ tope: 10000, log() {}, lanzar: (t, resto) => { visto.push([t, resto]); return { codigo: 0, gastado: t === 'oechsle' ? 3000 : 6500 }; } });
 assert.deepEqual(visto, [['oechsle', 10000], ['plazavea', 7000]]); assert.equal(r.usados, 9500);
 log('OK   el cupo se comparte y con menos del mínimo no se lanza otra tienda');
 
-r = correr({ tope: 10000, numero: 0, log() {}, lanzar: (t) => ({ codigo: t === 'oechsle' ? 1 : 0, gastado: 5 }) });
+r = correr({ tope: 10000, log() {}, lanzar: (t) => ({ codigo: t === 'oechsle' ? 1 : 0, gastado: 5 }) });
 assert.deepEqual(r.fallidas, ['oechsle']); assert.equal(r.usados, 20);
-r = correr({ tope: 10000, numero: 0, log() {}, lanzar: () => ({ codigo: 1, gastado: null }) });
+r = correr({ tope: 10000, log() {}, lanzar: () => ({ codigo: 1, gastado: null }) });
 assert.equal(r.usados, 10000);
 log('OK   una tienda caída no arrastra a las demás; un gasto desconocido cuenta como todo');
 
@@ -64,8 +82,8 @@ log('OK   una tienda caída no arrastra a las demás; un gasto desconocido cuent
   const { correr: c, topeDeHoy } = await import('../correr.js');
   assert.deepEqual([topeDeHoy(44000, 0), topeDeHoy(44000, 44000), topeDeHoy(44000, 55781), topeDeHoy(44000, 95000)], [44000, 44000, 34219, 0]);
   const vistas = [];
-  c({ tope: 5000, numero: 2, solo: 'falabella', log: () => {}, lanzar: (t) => { vistas.push(t); return { codigo: 0, gastado: 1 }; } });
-  c({ tope: 0, numero: 2, log: () => {}, lanzar: (t) => { vistas.push(t); return { codigo: 0, gastado: 1 }; } });
+  c({ tope: 5000, solo: 'falabella', log: () => {}, lanzar: (t) => { vistas.push(t); return { codigo: 0, gastado: 1 }; } });
+  c({ tope: 0, log: () => {}, lanzar: (t) => { vistas.push(t); return { codigo: 0, gastado: 1 }; } });
   assert.deepEqual(vistas, ['falabella']);
   console.log('OK   una tercera corrida del día sólo usa lo que queda del cupo, y se puede pedir una sola tienda');
 }
