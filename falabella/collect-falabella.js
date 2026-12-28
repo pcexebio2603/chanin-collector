@@ -38,6 +38,9 @@ const BASE = 'https://www.falabella.com.pe';
 // Ampliable: añadir { id, name } (el id sale de la URL /category/<id>/<slug>).
 const CATEGORIES = [
   { id: 'cat760706', name: 'Celulares y Telefonos' },
+  // Segunda y no al final: con el cupo de escritura agotado la corrida se corta a mitad de la lista, y el
+  // 2026-12-28 se cortó en Moda Hombre sin llegar a los zapatos.
+  { id: 'cat1470538', name: 'Zapatos Hombre' }, // añadida 2026-12-27
   { id: 'cat270476', name: 'Tablets' },
   { id: 'cat40712', name: 'Laptops' },
   { id: 'cat50678', name: 'Computadoras' },
@@ -70,7 +73,6 @@ const CATEGORIES = [
   { id: 'cat7350561', name: 'Ropa de Bebe' },
   { id: 'cat1470548', name: 'Zapatillas' },
   { id: 'cat1470526', name: 'Zapatos Mujer' },
-  { id: 'cat1470538', name: 'Zapatos Hombre' }, // añadida 2026-12-27
   { id: 'cat40700', name: 'Muebles' },
   { id: 'cat50684', name: 'Dormitorio' },
   { id: 'cat250473', name: 'Colchones' },
