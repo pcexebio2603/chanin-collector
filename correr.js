@@ -1,10 +1,9 @@
-// Reparto de la corrida programada: las 4 tiendas, una tras otra, con un tope COMÚN de cambios.
+// Reparto de la corrida programada: las 4 tiendas, una tras otra, con un tope COMÚN de filas escritas.
 //
 // Por qué existe (2026-12-27): el plan Free de D1 permite 100,000 filas escritas al día y, al
-// pasarse, deja de responder hasta las 00:00 UTC, API pública incluida. Medido ese día: un
-// producto nuevo escribe 4 filas (la suya, dos índices y su precio) y un cambio de precio, 2. El tope
-// es 11,000 porque aun si todo fueran altas, dos corridas darían 88,000 filas. En régimen normal una
-// corrida guarda unos 4,000 cambios, así que sólo actúa tras una parada larga.
+// pasarse, deja de responder hasta las 00:00 UTC, API pública incluida. Un producto nuevo escribe 4
+// filas y un cambio de precio, 2. Hasta el 2026-12-28 el tope se contaba en cambios suponiendo 4 por
+// cada uno; medido ese día eran 2.3 (Falabella) y 2.7 (Promart), y se desperdiciaba casi la mitad.
 //
 // La tienda que abre ROTA con el número de corrida: si el tope se agota siempre en la primera, sin
 // rotar las demás no se recolectarían nunca. Una tienda que falla no arrastra a las siguientes; el
@@ -23,21 +22,24 @@ export function orden(numeroDeCorrida) {
   return [...TIENDAS.slice(k), ...TIENDAS.slice(0, k)];
 }
 
-// Máximo de registros por DÍA UTC, que es como Cloudflare cuenta el cupo: 23,000 × 4 filas = 92,000 de
-// 100,000. El tope por corrida ya cubre las dos programadas; esto cubre además las manuales y los días
-// en que una atrasada cae junto a las otras dos.
-export const TOPE_DIARIO = 23000;
-export const topeDeHoy = (tope, guardadosHoy) => Math.max(0, Math.min(tope, TOPE_DIARIO - guardadosHoy));
+// Por corrida: dos programadas al tope dan 88,000, aunque una muera sin anotar lo que gastó.
+export const TOPE_CORRIDA = 44000;
+// Por DÍA UTC, que es como cuenta Cloudflare: cubre además las manuales y las atrasadas. Los 10,000
+// restantes son margen para el reverificador, el chequeo semanal y la bitácora.
+export const TOPE_DIARIO = 90000;
+// Con menos que esto no se abre otra tienda: cargar su estado lee hasta 617,000 filas para no guardar casi nada.
+export const MINIMO = 2000;
+export const topeDeHoy = (tope, escritasHoy) => Math.max(0, Math.min(tope, TOPE_DIARIO - escritasHoy));
 
 export function correr({ tope, numero, lanzar, solo = null, log = console.log }) {
   let resto = tope;
   const fallidas = [];
   for (const tienda of solo ? [solo] : orden(numero)) {
-    if (resto <= 0) {
-      log(`== ${tienda}: queda para la próxima corrida (cupo de cambios agotado) ==`);
+    if (resto < MINIMO) {
+      log(`== ${tienda}: queda para la próxima corrida (cupo de escritura agotado) ==`);
       continue;
     }
-    log(`== ${tienda}: hasta ${resto} cambios ==`);
+    log(`== ${tienda}: hasta ${resto} filas ==`);
     const { codigo, gastado } = lanzar(tienda, resto);
     if (codigo !== 0) fallidas.push(tienda);
     // Si el proceso murió antes de anotar su gasto no se sabe cuánto escribió: se da por gastado
@@ -62,15 +64,15 @@ function lanzarProceso(tienda, resto) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const tope = Number(process.env.TOPE_CAMBIOS || 11000);
+  const tope = Number(process.env.TOPE_FILAS || TOPE_CORRIDA);
   const numero = Number(process.env.GITHUB_RUN_NUMBER || 0);
-  if (!Number.isInteger(tope) || tope <= 0) throw new Error(`TOPE_CAMBIOS inválido: ${process.env.TOPE_CAMBIOS}`);
+  if (!Number.isInteger(tope) || tope <= 0) throw new Error(`TOPE_FILAS inválido: ${process.env.TOPE_FILAS}`);
   const solo = process.env.TIENDA || null;
   if (solo && !TIENDAS.includes(solo)) throw new Error(`TIENDA desconocida: ${solo}`);
-  const [{ n }] = await query(`SELECT COALESCE(SUM(changes), 0) n FROM runs WHERE ts >= ${Math.floor(Date.now() / 86400000) * 86400}`);
+  const [{ n }] = await query(`SELECT COALESCE(SUM(COALESCE(filas, changes * 4)), 0) n FROM runs WHERE ts >= ${Math.floor(Date.now() / 86400000) * 86400}`);
   const hoy = topeDeHoy(tope, n);
-  console.log(`== Hoy (UTC) van ${n} registros guardados; esta corrida puede guardar ${hoy} ==`);
+  console.log(`== Hoy (UTC) van ${n} filas escritas; esta corrida puede escribir ${hoy} ==`);
   const { fallidas, usados } = correr({ tope: hoy, numero, lanzar: lanzarProceso, solo });
-  console.log(`== FIN: ${usados} de ${hoy} cambios del cupo${fallidas.length ? ` · fallaron: ${fallidas.join(', ')}` : ''} ==`);
+  console.log(`== FIN: ${usados} de ${hoy} filas del cupo${fallidas.length ? ` · fallaron: ${fallidas.join(', ')}` : ''} ==`);
   process.exit(fallidas.length ? 1 : 0);
 }

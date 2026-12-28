@@ -6,7 +6,7 @@
 //   node collect.js                           # los 3 retailers, corrida completa
 //   node collect.js --retailer oechsle        # uno solo
 //   node collect.js --max-pages 2             # corrida acotada (prueba)
-//   node collect.js --tope 11000              # para al guardar N cambios (cupo diario de D1)
+//   node collect.js --tope 44000              # para antes de escribir N filas (cupo diario de D1)
 // La corrida programada no llama a esto directamente: la reparte correr.js.
 // Requiere CLOUDFLARE_API_TOKEN en el entorno (secret del repo en Actions).
 import { RETAILERS } from './config.js';
@@ -25,7 +25,7 @@ const tope = argOf('--tope') ? Number(argOf('--tope')) : Infinity;
 
 const log = (msg) => console.log(`${new Date().toISOString()} ${msg}`);
 
-const { saveRow, insertRun, flush, maybeFlush, loaded, topeAlcanzado, guardados } = await makeD1Writer(
+const { saveRow, insertRun, flush, maybeFlush, loaded, topeAlcanzado, filasEscritas } = await makeD1Writer(
   onlyRetailer ? [onlyRetailer] : Object.keys(RETAILERS),
   { tope }
 );
@@ -91,5 +91,5 @@ for (const [retailer, cfg] of Object.entries(RETAILERS)) {
 log('Escribiendo cambios a D1…');
 await flush();
 log('D1 actualizado.');
-anotarCupo(guardados());
+anotarCupo(filasEscritas());
 process.exit(exitCode);

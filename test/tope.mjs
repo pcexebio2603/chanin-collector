@@ -15,25 +15,30 @@ globalThis.fetch = async (_u, { body }) => {
   }
   for (const m of sql.matchAll(/UPDATE products SET cur_online=(\d+).*?sku='(\w+)'/g)) base.set(m[2], Number(m[1]));
   if (/INSERT/.test(sql)) sentencias.push(sql);
-  return { ok: true, status: 200, json: async () => ({ success: true, result: [{ results, meta: { rows_written: 3 } }] }) };
+  // Lo que cobra D1 por sentencia, con los índices de la base real.
+  const n = (re) => (sql.match(re) ?? []).length;
+  const rows_written = 3 * n(/INTO products/g) + n(/INTO price_points/g) + n(/UPDATE products/g) + n(/INTO runs/g);
+  return { ok: true, status: 200, json: async () => ({ success: true, result: [{ results, meta: { rows_written } }] }) };
 };
 const { makeD1Writer } = await import('../d1-writer.js');
+const { consumo } = await import('../d1-client.js');
 const log = console.log; console.log = () => {};
 for (let i = 0; i < 25; i++) base.set('s' + String(i).padStart(2, '0'), 1000);
 const filas = [...base.keys()].map((sku) => ({ retailer: 'oechsle', sku, price_online: 20, price_list: null, card_teaser: null, in_stock: 1 }));
 
 const porCorrida = [];
 for (let c = 0; c < 4; c++) {
-  const w = await makeD1Writer(['oechsle'], { tope: 10 });
+  consumo.filasEscritas = 0; // cada corrida es un proceso nuevo
+  const w = await makeD1Writer(['oechsle'], { tope: 20 });
   let n = 0;
   for (const f of filas) { n += w.saveRow(f); if (w.topeAlcanzado()) break; }
   await w.flush();
-  porCorrida.push([n, w.topeAlcanzado(), w.guardados()]);
+  porCorrida.push([n, w.topeAlcanzado(), w.filasEscritas()]);
 }
 console.log = log;
-assert.deepEqual(porCorrida, [[10, true, 10], [10, true, 10], [5, false, 5], [0, false, 0]]);
+assert.deepEqual(porCorrida, [[10, true, 20], [10, true, 20], [5, false, 10], [0, false, 0]]);
 assert.ok([...base.values()].every((v) => v === 2000));
-log('OK   el tope corta en 10 y las corridas siguientes completan los 25 sin repetir');
+log('OK   el tope corta en 20 filas (10 cambios de precio) y las corridas siguientes completan los 25 sin repetir');
 
 const w = await makeD1Writer(['oechsle']);
 let sin = 0; for (const f of filas) sin += w.saveRow({ ...f, price_online: 30 });
@@ -45,22 +50,41 @@ assert.ok([5, 770, 773].every((n) => new Set(orden(n)).size === 4));
 log('OK   en 4 corridas seguidas abre cada tienda una vez');
 
 const visto = [];
-let r = correr({ tope: 100, numero: 0, log() {}, lanzar: (t, resto) => { visto.push([t, resto]); return { codigo: 0, gastado: t === 'oechsle' ? 30 : 70 }; } });
-assert.deepEqual(visto, [['oechsle', 100], ['plazavea', 70]]); assert.equal(r.usados, 100);
-log('OK   el cupo se comparte y al agotarse no se lanza otra tienda');
+let r = correr({ tope: 10000, numero: 0, log() {}, lanzar: (t, resto) => { visto.push([t, resto]); return { codigo: 0, gastado: t === 'oechsle' ? 3000 : 6500 }; } });
+assert.deepEqual(visto, [['oechsle', 10000], ['plazavea', 7000]]); assert.equal(r.usados, 9500);
+log('OK   el cupo se comparte y con menos del mínimo no se lanza otra tienda');
 
-r = correr({ tope: 100, numero: 0, log() {}, lanzar: (t) => ({ codigo: t === 'oechsle' ? 1 : 0, gastado: 5 }) });
+r = correr({ tope: 10000, numero: 0, log() {}, lanzar: (t) => ({ codigo: t === 'oechsle' ? 1 : 0, gastado: 5 }) });
 assert.deepEqual(r.fallidas, ['oechsle']); assert.equal(r.usados, 20);
-r = correr({ tope: 100, numero: 0, log() {}, lanzar: () => ({ codigo: 1, gastado: null }) });
-assert.equal(r.usados, 100);
+r = correr({ tope: 10000, numero: 0, log() {}, lanzar: () => ({ codigo: 1, gastado: null }) });
+assert.equal(r.usados, 10000);
 log('OK   una tienda caída no arrastra a las demás; un gasto desconocido cuenta como todo');
 
 {
   const { correr: c, topeDeHoy } = await import('../correr.js');
-  assert.deepEqual([topeDeHoy(11000, 0), topeDeHoy(11000, 11000), topeDeHoy(11000, 22000), topeDeHoy(11000, 24000)], [11000, 11000, 1000, 0]);
+  assert.deepEqual([topeDeHoy(44000, 0), topeDeHoy(44000, 44000), topeDeHoy(44000, 55781), topeDeHoy(44000, 95000)], [44000, 44000, 34219, 0]);
   const vistas = [];
-  c({ tope: 5, numero: 2, solo: 'falabella', log: () => {}, lanzar: (t) => { vistas.push(t); return { codigo: 0, gastado: 1 }; } });
+  c({ tope: 5000, numero: 2, solo: 'falabella', log: () => {}, lanzar: (t) => { vistas.push(t); return { codigo: 0, gastado: 1 }; } });
   c({ tope: 0, numero: 2, log: () => {}, lanzar: (t) => { vistas.push(t); return { codigo: 0, gastado: 1 }; } });
   assert.deepEqual(vistas, ['falabella']);
   console.log('OK   una tercera corrida del día sólo usa lo que queda del cupo, y se puede pedir una sola tienda');
+}
+
+{
+  // Altas y cambios mezclados, en varios volcados: nunca se pasa, y `runs.filas` dice lo que cobró D1.
+  sentencias = []; consumo.filasEscritas = 0; const l = console.log; console.log = () => {};
+  const w = await makeD1Writer(['oechsle'], { tope: 31000 });
+  let altas = 0, cambios = 0;
+  for (let i = 0; i < 9000 && !w.topeAlcanzado(); i++) {
+    if (i < 25) cambios += w.saveRow({ ...filas[i], price_online: 77 });
+    altas += w.saveRow({ retailer: 'oechsle', product_id: 'p' + i, sku: 'n' + i, name: 'x', url: 'https://www.oechsle.pe/x', image: null, price_online: 50, price_list: null, card_teaser: null, in_stock: 1 });
+    if (i % 3000 === 2999) await w.maybeFlush();
+  }
+  w.insertRun({ ts: '2026-12-28T00:00:00Z', retailer: 'oechsle', categories: 1, products: 1, changes: 1, errors: 0, duration_ms: 1, status: 'tope' });
+  await w.flush(); console.log = l;
+  assert.equal(cambios, 25); assert.equal(altas, Math.floor((31000 - 50) / 4));
+  const cobrado = consumo.filasEscritas; // incluye la fila de `runs`
+  assert.equal(cobrado, altas * 4 + 50 + 1); assert.ok(cobrado - 1 <= 31000);
+  assert.match(sentencias.find((s) => /INTO runs/.test(s)), new RegExp(`'tope',${cobrado}\\)`));
+  console.log('OK   con altas y cambios mezclados no se pasa del tope y runs.filas guarda lo que cobró D1');
 }

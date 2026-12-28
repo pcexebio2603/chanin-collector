@@ -17,6 +17,10 @@ const q = (v) => (v == null ? 'NULL' : "'" + String(v).replace(/'/g, "''") + "'"
 const num = (v) => (v == null ? 'NULL' : Number(v));
 
 const UMBRAL = 5000; // cambios acumulados antes de volcar a D1
+// Filas que escribe cada cambio, según los índices de la base (contrastado con meta.rows_written el
+// 2026-12-28): alta = producto + sus 2 índices + su precio; cambio = producto + precio.
+const FILAS_ALTA = 4;
+const FILAS_CAMBIO = 2;
 
 // `retailers`: nombres de las tiendas que ESTA corrida va a tocar. El estado se carga sólo para
 // ellas, y no para el catálogo entero.
@@ -39,7 +43,7 @@ const UMBRAL = 5000; // cambios acumulados antes de volcar a D1
 // price_point en cada corrida y el historial quedaría envenenado en silencio. Por eso `saveRow`
 // lanza si le llega una tienda que no está en la lista — un fallo ruidoso en vez de datos malos.
 //
-// `tope`: máximo de cambios que este proceso puede guardar (Infinity = sin tope). Existe porque el
+// `tope`: máximo de FILAS que este proceso puede escribir en D1 (Infinity = sin tope). Existe porque el
 // plan Free corta a las 100,000 filas escritas al día y, al cortarse, también deja de responder la
 // API pública. Tras los 49 días parados de nov-dic 2026, más de la mitad de una muestra de Plaza Vea
 // eran productos nuevos (41%) o precios cambiados (14%): una corrida entera no cabía en el cupo. Lo que no entra NO se pierde: como sólo se
@@ -100,6 +104,7 @@ export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
   const runs = [];
   let escritos = 0;
   let guardados = 0;
+  let porEscribir = 0; // filas que costarán los `pendientes`
   let topeAlcanzado = false;
   let descartados = 0;
   let ajenos = 0;
@@ -149,11 +154,14 @@ export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
         prev.cur_stock === stock && prev.cur_card === card) {
       return 0;
     }
-    if (guardados >= tope) {
+    // Lo ya escrito es la medida real de D1; lo pendiente se estima, y al volcarlo pasa a ser real.
+    const filas = prev ? FILAS_CAMBIO : FILAS_ALTA;
+    if (consumo.filasEscritas + porEscribir + marcas.size + filas > tope) {
       topeAlcanzado = true; // no se toca `current`: este cambio sigue pendiente para la próxima
       return 0;
     }
     guardados++;
+    porEscribir += filas;
     const ts = Math.floor(Date.now() / 1000);
     pendientes.push({ row, ts, esNuevo: !prev, online, list, card, stock });
     current.set(key, {
@@ -274,6 +282,7 @@ export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
     const lote = pendientes;
     pendientes = [];
     await escribir(lote);
+    porEscribir = 0;
   }
 
   // Vuelca todo lo que quede, más la bitácora de corridas.
@@ -282,11 +291,15 @@ export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
     while (pendientes.length) {
       await escribir(pendientes.splice(0, UMBRAL));
     }
+    porEscribir = 0;
     if (runs.length) {
-      await execChunks(runs.map((r) =>
-        `INSERT INTO runs (ts,retailer,categories,products,changes,errors,duration_ms,status) ` +
+      // El gasto se mide por proceso: si tocó varias tiendas va entero en la última, así la suma del
+      // día (que es lo que lee correr.js) cuadra. El +1 por corrida es la propia fila de `runs`.
+      const gasto = consumo.filasEscritas + runs.length;
+      await execChunks(runs.map((r, i) =>
+        `INSERT INTO runs (ts,retailer,categories,products,changes,errors,duration_ms,status,filas) ` +
         `VALUES (${Math.floor(Date.parse(r.ts) / 1000)},${q(r.retailer)},${num(r.categories)},` +
-        `${num(r.products)},${num(r.changes)},${num(r.errors)},${num(r.duration_ms)},${q(r.status)})`
+        `${num(r.products)},${num(r.changes)},${num(r.errors)},${num(r.duration_ms)},${q(r.status)},${i === runs.length - 1 ? gasto : 0})`
       ));
       runs.length = 0;
     }
@@ -304,6 +317,7 @@ export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
     topeAlcanzado: () => topeAlcanzado,
     conocido: (retailer, sku) => current.has(retailer + '|' + sku),
     guardados: () => guardados,
+    filasEscritas: () => consumo.filasEscritas,
   };
 }
 

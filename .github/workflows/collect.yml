@@ -10,7 +10,7 @@ on:
         required: false
         default: ''
       tope:
-        description: 'Máximo de cambios a guardar en la corrida (vacío = 11000)'
+        description: 'Máximo de filas a escribir en D1 en la corrida (vacío = 44000)'
         required: false
         default: ''
       tienda:
@@ -41,8 +41,8 @@ jobs:
             echo "== PRUEBA ACOTADA: plazavea, ${{ github.event.inputs.max_pages }} páginas/categoría =="
             node collect.js --retailer plazavea --max-pages ${{ github.event.inputs.max_pages }}
           else
-            # Las 4 tiendas, rotando cuál abre y con un tope común de cambios: ver correr.js.
-            TOPE_CAMBIOS="${{ github.event.inputs.tope }}" TIENDA="${{ github.event.inputs.tienda }}" node correr.js
+            # Las 4 tiendas, rotando cuál abre y con un tope común de filas escritas: ver correr.js.
+            TOPE_FILAS="${{ github.event.inputs.tope }}" TIENDA="${{ github.event.inputs.tienda }}" node correr.js
           fi
       # CAZA PRECIO APAGADO (2026-09-06). El paso `node ofertas.js --ver` recalculaba la tabla
       # `ofertas` y costaba 30.6 MILLONES de filas leídas por corrida — dos corridas al día, 61M,

@@ -123,7 +123,7 @@ const argOf = (flag) => {
 };
 const onlyCategory = argOf('--category');
 const maxPages = argOf('--max-pages') ? Number(argOf('--max-pages')) : Infinity;
-const tope = argOf('--tope') ? Number(argOf('--tope')) : Infinity; // máx. de cambios a guardar
+const tope = argOf('--tope') ? Number(argOf('--tope')) : Infinity; // máx. de filas a escribir en D1
 
 const log = (msg) => console.log(`${new Date().toISOString()} ${msg}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -246,7 +246,7 @@ function normalize(p, categoryName) {
 }
 
 async function main() {
-  const { saveRow, insertRun, flush, maybeFlush, loaded, topeAlcanzado, guardados, conocido } =
+  const { saveRow, insertRun, flush, maybeFlush, loaded, topeAlcanzado, filasEscritas, conocido } =
     await makeD1Writer(['falabella'], { tope });
   log(`BD: Cloudflare D1 (${loaded.toLocaleString('es-PE')} con estado actual)`);
 
@@ -318,7 +318,7 @@ async function main() {
   log('Escribiendo cambios a D1…');
   await flush();
   log('D1 actualizado.');
-  anotarCupo(guardados());
+  anotarCupo(filasEscritas());
   return fatal ? 1 : 0;
 }
 

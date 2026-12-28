@@ -16,7 +16,7 @@ import { RETAILERS as TIENDAS } from './schema-v2.js';
 const DRY = process.argv.includes('--dry');
 
 const RETAILERS = ['oechsle', 'plazavea', 'promart', 'falabella'];
-const FRESH_DAYS = 3; // con el tope de cambios la tienda que abre rota cada 4 corridas (2 días)
+const FRESH_DAYS = 3; // con el tope de escritura la tienda que abre rota cada 4 corridas (2 días)
 
 const now = new Date();
 const today = now.toISOString().slice(0, 10);
@@ -134,8 +134,8 @@ for (const r of RETAILERS) {
   if (run.status === 'fallo') {
     warns.push(`Retailer ${r}: última corrida con estado "fallo".`);
   } else if (run.status === 'tope') {
-    // Incompleta a propósito: llegó al tope de cambios que protege el cupo diario de D1.
-    notes.push(`Retailer ${r}: última corrida cortada por el tope de cambios (${run.changes}); sigue en la próxima.`);
+    // Incompleta a propósito: llegó al tope de escritura que protege el cupo diario de D1.
+    notes.push(`Retailer ${r}: última corrida cortada por el tope de escritura (${run.changes} cambios); sigue en la próxima.`);
   } else {
     const vara = varaByRetailer[r];
     const { pct, avisar } = caida(r, run.products, vara);
