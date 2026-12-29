@@ -5,10 +5,12 @@
 // filas y un cambio de precio, 2. Hasta el 2026-12-28 el tope se contaba en cambios suponiendo 4 por
 // cada uno; medido ese día eran 2.3 (Falabella) y 2.7 (Promart), y se desperdiciaba casi la mitad.
 //
-// Abre la tienda que lleva MÁS TIEMPO SIN COMPLETARSE, y sigue abriendo hasta que se completa: cada
-// corrida avanza sobre lo que guardó la anterior, así que termina y pasa al final de la fila. Hasta el
-// 2026-12-28 rotaba con el número de corrida, pero el respaldo de GitHub también gasta números: con el
-// reloj habría avanzado de dos en dos y dos tiendas no habrían abierto nunca.
+// Primero van las tiendas por departamento, luego Promart y al final Plaza Vea (decisión de Pablo,
+// 2026-12-29). Sólo pesa mientras falte cupo: al día, las cuatro caben en cada corrida.
+// A igual prioridad abre la que lleva MÁS TIEMPO SIN COMPLETARSE, y sigue abriendo hasta que se completa:
+// cada corrida avanza sobre lo que guardó la anterior. Hasta el 2026-12-28 rotaba con el número de corrida,
+// pero el respaldo de GitHub también gasta números: con el reloj habría avanzado de dos en dos y dos
+// tiendas no habrían abierto nunca.
 // Una tienda que falla no arrastra a las siguientes; el proceso sale con error al final para que GitHub avise.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -18,7 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { query } from './d1-client.js';
 import { RETAILERS } from './schema-v2.js';
 
-export const TIENDAS = ['oechsle', 'plazavea', 'promart', 'falabella'];
+const PRIORIDAD = { falabella: 1, oechsle: 1, promart: 2, plazavea: 3 };
+export const TIENDAS = Object.keys(PRIORIDAD);
 
 // `runs`: [{ retailer, ts (s), products, status }]. Completa = la misma vara que usa la API para cerrar
 // un hueco (storeGaps, en api/aggregates.js): 'ok' o 'parcial' y con lo que la tienda suele tener.
@@ -38,7 +41,7 @@ export function orden(runs) {
     ].map((r) => r.ts));
   };
   const cuando = new Map(TIENDAS.map((t) => [t, ultima(t)]));
-  return [...TIENDAS].sort((a, b) => cuando.get(a) - cuando.get(b));
+  return [...TIENDAS].sort((a, b) => PRIORIDAD[a] - PRIORIDAD[b] || cuando.get(a) - cuando.get(b));
 }
 
 // Por corrida: dos programadas al tope dan 88,000, aunque una muera sin anotar lo que gastó.

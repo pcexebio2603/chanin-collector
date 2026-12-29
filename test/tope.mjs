@@ -55,21 +55,21 @@ log('OK   sin tope guarda todo, como antes');
     ['promart', '2026-12-28T06:40:31', 37129, 'tope'], ['falabella', '2026-12-28T21:17:19', 4798, 'ok'],
     ['oechsle', '2026-12-28T21:28:32', 12857, 'tope'],
   ].map(([retailer, ts, products, status]) => ({ retailer, ts: d(ts), products, status }));
-  assert.deepEqual(orden(reales), ['oechsle', 'plazavea', 'promart', 'falabella']);
+  assert.deepEqual(orden(reales), ['oechsle', 'falabella', 'promart', 'plazavea']);
   const mas = (retailer, ts, products, status) => reales.push({ retailer, ts: d(ts), products, status });
   mas('oechsle', '2026-12-29T00:40:00', 60000, 'tope');
   assert.equal(orden(reales)[0], 'oechsle');
   mas('oechsle', '2026-12-29T12:40:00', 95000, 'ok');
-  assert.deepEqual(orden(reales), ['plazavea', 'promart', 'falabella', 'oechsle']);
+  assert.deepEqual(orden(reales), ['falabella', 'oechsle', 'promart', 'plazavea']);
   mas('falabella', '2026-12-29T13:00:00', 25000, 'parcial');
-  assert.deepEqual(orden(reales), ['plazavea', 'promart', 'oechsle', 'falabella']);
+  assert.deepEqual(orden(reales), ['oechsle', 'falabella', 'promart', 'plazavea']);
   assert.deepEqual([...orden([])].sort(), [...TIENDAS].sort());
 }
-log('OK   abre la tienda que lleva más tiempo sin completarse, hasta que se completa');
+log('OK   primero las tiendas por departamento, Plaza Vea al final; a igual prioridad, la más atrasada');
 
 const visto = [];
-let r = correr({ tope: 10000, log() {}, lanzar: (t, resto) => { visto.push([t, resto]); return { codigo: 0, gastado: t === 'oechsle' ? 3000 : 6500 }; } });
-assert.deepEqual(visto, [['oechsle', 10000], ['plazavea', 7000]]); assert.equal(r.usados, 9500);
+let r = correr({ tope: 10000, log() {}, lanzar: (t, resto) => { visto.push([t, resto]); return { codigo: 0, gastado: t === 'falabella' ? 3000 : 6500 }; } });
+assert.deepEqual(visto, [['falabella', 10000], ['oechsle', 7000]]); assert.equal(r.usados, 9500);
 log('OK   el cupo se comparte y con menos del mínimo no se lanza otra tienda');
 
 r = correr({ tope: 10000, log() {}, lanzar: (t) => ({ codigo: t === 'oechsle' ? 1 : 0, gastado: 5 }) });
