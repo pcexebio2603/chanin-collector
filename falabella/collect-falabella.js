@@ -158,8 +158,9 @@ async function fetchText(url, accept) {
         lastErr = new Error(`HTTP ${res.status} en ${url}`);
         continue; // transitorio: reintentar
       }
-      throw new Error(`HTTP ${res.status} en ${url}`);
+      throw Object.assign(new Error(`HTTP ${res.status} en ${url}`), { status: res.status });
     } catch (e) {
+      if (e.status === 409) throw e; // "Page not found": es una respuesta, no un fallo
       lastErr = e;
     }
   }
@@ -203,14 +204,24 @@ function listingUrl(catId, catName, page, pid) {
   return `${BASE}/s/browse/v1/listing/pe?${p.toString()}`;
 }
 
-// Pide una página del listado. Devuelve sus datos, 'ficha' si la categoría tiene un solo producto (el
-// sitio redirige a él y no hay listado), o null si la respuesta no sirve.
-//
-// null NO es "se acabó la categoría". Falabella contesta a ratos HTTP 200 con {altUrl: "/falabella-pe"} y
-// sin productos; hasta el 2026-12-28 se tomaba por el final, y ese día una corrida leyó 1 página de 10 en
-// Zapatos Hombre y 2 de 101 en Moda Mujer y aun así terminó en 'ok'.
+// Pide una página del listado. Devuelve sus datos o:
+//   'fin'    esa página no existe (HTTP 409, "Page not found"). Es la ÚNICA señal fiable del final: el total
+//            que declara el sitio falla en ambos sentidos. Medido el 2026-12-28: Zapatillas dice 81 páginas y
+//            tiene 80; Moda Mujer dice 101 y tiene 102.
+//   'ficha'  la categoría tiene un solo producto: el sitio redirige a él y no hay listado.
+//   null     la respuesta no sirve y hay que volver a pedirla. Falabella contesta a ratos HTTP 200 con
+//            {altUrl: "/falabella-pe"} y sin productos; hasta el 2026-12-28 se tomaba por el final, y ese día
+//            una corrida leyó 1 página de 10 en Zapatos Hombre y aun así terminó en 'ok'.
 async function leerPagina(cat, page, pid) {
-  const data = (await getJson(listingUrl(cat.id, cat.name, page, pid))).data ?? {};
+  let data;
+  try {
+    data = (await getJson(listingUrl(cat.id, cat.name, page, pid))).data ?? {};
+  } catch (e) {
+    if (e.limitado) throw e;
+    if (e.status === 409) return 'fin';
+    log(`[${RETAILER}] ${cat.name}, página ${page}: ${e.message.slice(0, 60)}`);
+    return null;
+  }
   if (data.results?.length) return data;
   return /\/product\//.test(data.altUrl ?? '') ? 'ficha' : null;
 }
@@ -306,18 +317,21 @@ async function main() {
         log(`[${RETAILER}] ${cat.name} (${cat.id}): un solo producto, sin listado`);
         continue;
       }
-      if (!primera) throw new Error('la primera página llega sin productos');
+      if (!primera?.results) throw new Error('la primera página nunca llegó con productos');
       const { count, perPage } = primera.pagination ?? {};
-      const ultima = Math.min(count && perPage ? Math.ceil(count / perPage) : Infinity, maxPages, SETTINGS.maxPageHardCap);
+      const declaradas = count && perPage ? Math.ceil(count / perPage) : Infinity;
+      const limite = Math.min(maxPages, SETTINGS.maxPageHardCap);
       guardar(primera);
       let leidas = 1;
       let faltan = [];
-      for (let page = 2; page <= ultima && !topeAlcanzado(); page++) {
+      for (let page = 2; page <= limite && !topeAlcanzado(); page++) {
         await sleep(SETTINGS.delayMs);
         const data = await leerPagina(cat, page, pid);
-        if (data?.results) { guardar(data); leidas++; }
-        else if (count) faltan.push(page);
-        else break; // sin total declarado, una página vacía es lo único que marca el final
+        if (data?.results) { guardar(data); leidas++; continue; }
+        // Un "no existe" muy lejos del total declarado no se cree a la primera.
+        if (data === 'fin' && (declaradas === Infinity || page >= declaradas * 0.9)) break;
+        if (page > declaradas || declaradas === Infinity) break;
+        faltan.push(page);
       }
       for (const ms of SETTINGS.esperasVacia) {
         if (!faltan.length || topeAlcanzado()) break;
@@ -331,10 +345,10 @@ async function main() {
           await sleep(SETTINGS.delayMs);
         }
       }
-      log(`[${RETAILER}] ${cat.name} (${cat.id}): ${leidas} de ${Number.isFinite(ultima) ? ultima : leidas} páginas, count=${count ?? '?'}`);
+      log(`[${RETAILER}] ${cat.name} (${cat.id}): ${leidas} páginas, count=${count ?? '?'}`);
       if (faltan.length && !topeAlcanzado()) {
         stats.errors++;
-        log(`[${RETAILER}] ERROR en categoría ${cat.name} (${cat.id}): ${faltan.length} páginas llegaron siempre sin productos (${faltan.slice(0, 10).join(', ')})`);
+        log(`[${RETAILER}] ERROR en categoría ${cat.name} (${cat.id}): ${faltan.length} páginas nunca llegaron con productos (${faltan.slice(0, 10).join(', ')})`);
       }
       // Volcado incremental: un fallo de escritura cuesta un lote, no la corrida entera.
       await maybeFlush();
