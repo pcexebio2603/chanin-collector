@@ -272,7 +272,7 @@ function normalize(p, categoryName) {
 }
 
 async function main() {
-  const { saveRow, insertRun, flush, maybeFlush, loaded, topeAlcanzado, filasEscritas, conocido } =
+  const { saveRow, insertRun, flush, maybeFlush, loaded, topeAlcanzado, filasEscritas, conocido, hermanoIgual } =
     await makeD1Writer(['falabella'], { tope });
   log(`BD: Cloudflare D1 (${loaded.toLocaleString('es-PE')} con estado actual)`);
 
@@ -300,7 +300,7 @@ async function main() {
           if (seenSkus.has(row.sku)) continue; // un producto puede colgar de varias categorías
           seenSkus.add(row.sku);
           stats.products++;
-          for (const sku of skusAGuardar(prod, (s) => conocido(RETAILER, s))) {
+          for (const sku of skusAGuardar(prod, (s) => conocido(RETAILER, s), () => hermanoIgual(row))) {
             seenSkus.add(sku);
             stats.changes += saveRow({ ...row, sku });
           }

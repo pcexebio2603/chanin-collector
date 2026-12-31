@@ -80,7 +80,7 @@ export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
     let ultSku = '';
     for (;;) {
       const rows = await query(
-        `SELECT id, retailer, sku, cur_online, cur_list, cur_stock, cur_card, seller
+        `SELECT id, retailer, product_id, sku, cur_online, cur_list, cur_stock, cur_card, seller
          FROM products WHERE retailer = ? AND sku > ? ORDER BY sku LIMIT ${PAGE}`,
         [idR, ultSku]
       );
@@ -98,6 +98,21 @@ export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
   for (const b of await query('SELECT id, name FROM brands')) brands.set(b.name, b.id);
   for (const c of await query('SELECT id, name FROM categories')) cats.set(c.name, c.id);
   for (const s of await query('SELECT id, name FROM sellers')) sellers.set(s.name, s.id);
+
+  // Fichas propias por producto (hoy sólo Falabella, que es la que trae vendedor). Las de terceros no
+  // entran: una talla suya nunca debe recibir el precio de la tienda. `product_id` se suelta después
+  // de indexar porque son cientos de miles de textos que nadie más usa.
+  const porProducto = new Map(); // retailer|product_id → [sku]
+  const indexar = (retailer, pid, sku) => {
+    const k = retailer + '|' + pid;
+    const l = porProducto.get(k);
+    if (l) l.push(sku); else porProducto.set(k, [sku]);
+  };
+  const propio = sellers.get(FALABELLA_PRIMERA_PARTE);
+  for (const r of current.values()) {
+    if (propio != null && r.seller === propio && r.product_id) indexar(BY_ID[r.retailer].name, r.product_id, r.sku);
+    delete r.product_id;
+  }
 
   let pendientes = [];
   const marcas = new Map(); // retailer|sku → sellerId de la tienda, para productos a re-etiquetar
@@ -162,6 +177,7 @@ export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
     }
     guardados++;
     porEscribir += filas;
+    if (!prev && row.seller_ext) indexar(row.retailer, row.product_id, row.sku);
     const ts = Math.floor(Date.now() / 1000);
     pendientes.push({ row, ts, esNuevo: !prev, online, list, card, stock });
     current.set(key, {
@@ -169,6 +185,17 @@ export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
       cur_online: online, cur_list: list, cur_stock: stock, cur_card: card,
     });
     return 1;
+  }
+
+  // Otra ficha del mismo producto con exactamente el mismo precio (online, lista y tarjeta), o null.
+  function hermanoIgual(row) {
+    const online = aCentimos(row.price_online);
+    const list = aCentimos(row.price_list);
+    const card = encodeCard(row.card_teaser);
+    return (porProducto.get(row.retailer + '|' + row.product_id) ?? []).find((sku) => {
+      const c = current.get(row.retailer + '|' + sku);
+      return sku !== row.sku && c?.cur_online === online && c.cur_list === list && c.cur_card === card;
+    }) ?? null;
   }
 
   function insertRun(r) {
@@ -316,6 +343,7 @@ export async function makeD1Writer(retailers, { tope = Infinity } = {}) {
     saveRow, insertRun, maybeFlush, flush, loaded: cargados,
     topeAlcanzado: () => topeAlcanzado,
     conocido: (retailer, sku) => current.has(retailer + '|' + sku),
+    hermanoIgual,
     guardados: () => guardados,
     filasEscritas: () => consumo.filasEscritas,
   };

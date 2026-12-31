@@ -16,3 +16,8 @@ assert.deepEqual(skusAGuardar(prod('B', t('A', '109'), t('B', '109')), con()), [
 assert.deepEqual(skusAGuardar({ productId: '7', variants: [{ type: 'COLOR', options: [] }] }, con()), ['7']);
 assert.deepEqual(skusAGuardar(prod('Z', t('A', '109')), con('A')), ['Z']);
 console.log('OK   sin tallas, sin hermanas conocidas o sin su propia talla: como siempre');
+
+assert.deepEqual(skusAGuardar(prod('B', t('B', '109')), con('B'), () => 'A'), ['B']);
+assert.deepEqual(skusAGuardar(prod('B', t('A', '109'), t('B', '109')), con('A'), () => 'X'), ['A']);
+assert.deepEqual(skusAGuardar(prod('B', t('B', '109')), con('A'), () => 'A'), ['A']);
+console.log('OK   la ficha hermana sólo se busca si ni la talla ni las listadas se siguen');
